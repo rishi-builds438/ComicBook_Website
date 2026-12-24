@@ -163,9 +163,11 @@ export function PageFlipReader({
   const ownsDocRef = useRef<boolean>(false);
   const activeRendersRef = useRef<number>(0);
   const renderQueueRef = useRef<{ pageNum: number; width: number; high: boolean }[]>([]);
+  const renderControllersRef = useRef<Map<number, AbortController>>(new Map());
   const mountedRef = useRef<boolean>(true);
   const [renderedPages, setRenderedPages] = useState<Record<number, string>>({});
   const renderedPagesRef = useRef<Record<number, string>>({});
+  const currentPageRef = useRef(currentPage);
   const renderedWidthsRef = useRef<Record<number, number>>({});
   const renderingSetRef = useRef<Set<number>>(new Set());
 
@@ -219,10 +221,19 @@ export function PageFlipReader({
   const useSpread =
     mode === 'flip' && isWideDesktop && preferences.spreadOnDesktop && totalPages > 1;
 
+  const getPdfRenderWidth = useCallback(() => {
+    const stageWidth = flipStageRef.current?.clientWidth || window.innerWidth;
+    return Math.min(1120, Math.max(360, Math.round(stageWidth * 1.5)));
+  }, []);
+
   // Keep ref in sync with React state
   useEffect(() => {
     renderedPagesRef.current = renderedPages;
   }, [renderedPages]);
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
 
   useEffect(() => {
     flipStateRef.current = flipState;
@@ -325,6 +336,8 @@ export function PageFlipReader({
     return () => {
       cancelled = true;
       renderQueueRef.current = [];
+      renderControllersRef.current.forEach((controller) => controller.abort());
+      renderControllersRef.current.clear();
       if (pdfDocRef.current && ownsDocRef.current) {
         pdfDocRef.current.destroy().catch(() => {});
       }
@@ -349,10 +362,22 @@ export function PageFlipReader({
 
       activeRendersRef.current += 1;
       renderingSetRef.current.add(next.pageNum);
+      const controller = new AbortController();
+      renderControllersRef.current.set(next.pageNum, controller);
 
-      renderPdfPageToBlobUrl(doc, next.pageNum, next.width, next.width <= 480 ? 0.72 : 0.84)
+      renderPdfPageToBlobUrl(
+        doc,
+        next.pageNum,
+        next.width,
+        next.width <= 480 ? 0.72 : 0.84,
+        controller.signal,
+      )
         .then((blobUrl) => {
-          if (!mountedRef.current || pdfDocRef.current !== doc) {
+          if (
+            controller.signal.aborted ||
+            !mountedRef.current ||
+            pdfDocRef.current !== doc
+          ) {
             URL.revokeObjectURL(blobUrl);
             return;
           }
@@ -368,8 +393,20 @@ export function PageFlipReader({
           // Ignore single-page cancel/failure during rapid page switching
         })
         .finally(() => {
+          if (renderControllersRef.current.get(next.pageNum) === controller) {
+            renderControllersRef.current.delete(next.pageNum);
+          }
           renderingSetRef.current.delete(next.pageNum);
           activeRendersRef.current = Math.max(0, activeRendersRef.current - 1);
+          if (
+            controller.signal.aborted &&
+            mountedRef.current &&
+            pdfDocRef.current === doc &&
+            Math.abs(next.pageNum - currentPageRef.current) <= 3 &&
+            !renderQueueRef.current.some((item) => item.pageNum === next.pageNum)
+          ) {
+            renderQueueRef.current.unshift(next);
+          }
           pumpRenderQueue();
         });
     }
@@ -407,63 +444,85 @@ export function PageFlipReader({
     [hasDirectImages, issue.source, pumpRenderQueue, totalPages],
   );
 
-  // Preload adjacent pre-extracted comic pages directly via Image() for instant 60fps curved flips
+  // Preload only nearby pages needed by the reader; scroll mode uses native lazy loading.
   useEffect(() => {
-    if (!hasDirectImages || !issue.pageImageUrls) return;
+    if (!hasDirectImages || !issue.pageImageUrls || mode === 'scroll') return;
     const urls = issue.pageImageUrls;
-    const targets =
-      mode === 'scroll'
-        ? [currentPage, currentPage + 1, currentPage + 2, currentPage + 3, currentPage - 1]
-        : [
-            currentPage,
-            currentPage + 1,
-            currentPage - 1,
-            currentPage + 2,
-            currentPage - 2,
-            currentPage + 3,
-            currentPage + 4,
-          ];
+    const offsets = isWideDesktop ? [-2, -1, 1, 2, 3] : [-1, 1];
+    const targets = offsets.map((offset) => currentPage + offset);
     targets.forEach((p) => {
       if (p >= 1 && p <= urls.length) {
         const img = new Image();
         img.decoding = 'async';
+        img.fetchPriority = 'low';
         img.src = urls[p - 1];
       }
     });
-  }, [currentPage, hasDirectImages, issue.pageImageUrls, mode]);
+  }, [currentPage, hasDirectImages, isWideDesktop, issue.pageImageUrls, mode]);
 
-  // Prioritize active page first, then pre-render neighbors for zero-flash curved flipping
+  // Prioritize the active page and a small viewport-aware neighborhood.
   useEffect(() => {
     if (issue.source !== 'pdf' || hasDirectImages || loadingPdf || !pdfDocRef.current) return;
+    const width = getPdfRenderWidth();
     if (mode === 'scroll') {
-      ensurePdfPageRendered(currentPage, 1080, true);
-      for (let offset = 1; offset <= 3; offset += 1) {
-        ensurePdfPageRendered(currentPage + offset, 1040, false);
-        ensurePdfPageRendered(currentPage - offset, 1040, false);
-      }
+      ensurePdfPageRendered(currentPage, width, true);
+      ensurePdfPageRendered(currentPage + 1, width, false);
     } else {
-      ensurePdfPageRendered(currentPage, 1180, true);
+      ensurePdfPageRendered(currentPage, width, true);
       if (useSpread) {
-        ensurePdfPageRendered(currentPage + 1, 1180, true);
-        ensurePdfPageRendered(currentPage - 1, 1180, false);
+        ensurePdfPageRendered(currentPage + 1, width, true);
+        ensurePdfPageRendered(currentPage - 1, width, false);
+        ensurePdfPageRendered(currentPage + 2, width, false);
+        ensurePdfPageRendered(currentPage + 3, width, false);
       } else {
-        ensurePdfPageRendered(currentPage + 1, 1120, false);
-        ensurePdfPageRendered(currentPage - 1, 1120, false);
+        ensurePdfPageRendered(currentPage + 1, width, false);
+        ensurePdfPageRendered(currentPage - 1, width, false);
+        if (isWideDesktop) {
+          ensurePdfPageRendered(currentPage + 2, width, false);
+          ensurePdfPageRendered(currentPage - 2, width, false);
+        }
       }
-      ensurePdfPageRendered(currentPage + 2, 1080, false);
-      ensurePdfPageRendered(currentPage - 2, 1080, false);
-      ensurePdfPageRendered(currentPage + 3, 1080, false);
     }
   }, [
     currentPage,
     ensurePdfPageRendered,
+    getPdfRenderWidth,
     hasDirectImages,
+    isWideDesktop,
     issue.source,
     loadingPdf,
     mode,
-    totalPages,
     useSpread,
   ]);
+
+  useEffect(() => {
+    if (issue.source !== 'pdf' || hasDirectImages) return;
+
+    const radius = mode === 'scroll' ? 2 : isWideDesktop ? 3 : 2;
+    const shouldKeep = (pageNum: number) => Math.abs(pageNum - currentPage) <= radius;
+    renderQueueRef.current = renderQueueRef.current.filter((item) =>
+      shouldKeep(item.pageNum),
+    );
+    renderControllersRef.current.forEach((controller, pageNum) => {
+      if (!shouldKeep(pageNum)) controller.abort();
+    });
+
+    const nextPages: Record<number, string> = {};
+    for (const [pageText, url] of Object.entries(renderedPagesRef.current)) {
+      const pageNum = Number(pageText);
+      if (shouldKeep(pageNum)) {
+        nextPages[pageNum] = url;
+      } else {
+        if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+        delete renderedWidthsRef.current[pageNum];
+      }
+    }
+
+    if (Object.keys(nextPages).length !== Object.keys(renderedPagesRef.current).length) {
+      renderedPagesRef.current = nextPages;
+      setRenderedPages(nextPages);
+    }
+  }, [currentPage, hasDirectImages, isWideDesktop, issue.source, mode]);
 
   const handleThumbVisible = useCallback(
     (pageNum: number) => {
@@ -1212,6 +1271,9 @@ export function PageFlipReader({
           alt={pageData?.title ?? `${issue.title} page ${pageNum}`}
           referrerPolicy="no-referrer"
           draggable={false}
+          loading={mode === 'scroll' ? 'lazy' : 'eager'}
+          decoding="async"
+          fetchPriority={pageNum === currentPage ? 'high' : 'auto'}
           className="block h-full w-full object-contain bg-[#F1FAEE]"
         />
 
@@ -1260,7 +1322,7 @@ export function PageFlipReader({
     <div className="fixed inset-0 z-50 flex flex-col bg-[#00101b] text-[#cee9ff] overflow-hidden select-none halftone-subtle">
       {/* Slim Top Reader Bar */}
       <header
-        className={`relative z-30 flex h-[56px] shrink-0 items-center justify-between gap-2 px-2 sm:px-5 pt-safe bg-[#001c2c]/95 backdrop-blur-md border-b-4 border-[#002f47] shadow-[0_4px_0_0_#000] transition-all duration-200 ${
+        className={`relative z-30 flex h-[56px] shrink-0 items-center justify-between gap-2 px-2 sm:px-5 pt-safe bg-[#001c2c]/95 backdrop-blur-sm sm:backdrop-blur-md border-b-4 border-[#002f47] shadow-[0_4px_0_0_#000] transition-all duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
@@ -1269,7 +1331,7 @@ export function PageFlipReader({
             type="button"
             onClick={onClose}
             aria-label="Back to library"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
           >
             <ArrowLeft className="h-4.5 w-4.5" />
           </button>
@@ -1718,7 +1780,7 @@ export function PageFlipReader({
               className={`flip-book-frame relative flex items-center justify-center max-h-full will-change-transform bg-[#F1FAEE] p-1.5 sm:p-2.5 border-[6px] sm:border-[10px] border-black comic-shadow-lg ${
                 useSpread
                   ? 'w-full max-w-[1160px]'
-                  : 'w-full max-w-[min(92vw,calc((100vh-165px)*0.75),680px)]'
+                  : 'reader-book-width w-full'
               }`}
             >
               {useSpread ? (
@@ -1977,7 +2039,7 @@ export function PageFlipReader({
 
       {/* Bottom Scrubber & Thumb Action Bar */}
       <footer
-        className={`relative z-30 shrink-0 bg-[#001c2c]/95 backdrop-blur-md border-t-4 border-[#002f47] px-3 sm:px-6 pt-2 pb-safe transition-all duration-200 ${
+        className={`relative z-30 shrink-0 bg-[#001c2c]/95 backdrop-blur-sm sm:backdrop-blur-md border-t-4 border-[#002f47] px-3 sm:px-6 pt-2 pb-safe transition-all duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
         }`}
       >

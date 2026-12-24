@@ -204,7 +204,7 @@ export function LibraryHome({
       className="min-h-screen flex flex-col bg-[#00101b] text-[#cee9ff] overflow-x-clip"
     >
       {/* TopAppBar — Glassmorphism + Ink Stroke + Halftone */}
-      <header className="fixed top-0 inset-x-0 z-40 h-16 bg-[#001c2c]/90 backdrop-blur-md border-b-4 border-[#002f47] shadow-[0_4px_0_0_rgba(0,0,0,1)]">
+      <header className="fixed top-0 inset-x-0 z-40 h-16 bg-[#001c2c]/90 backdrop-blur-sm md:backdrop-blur-md border-b-4 border-[#002f47] shadow-[0_4px_0_0_rgba(0,0,0,1)]">
         <div className="pointer-events-none absolute inset-0 halftone opacity-[0.06] text-[#a0e7ff]" />
         <div className="relative mx-auto flex h-full max-w-[1360px] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
@@ -1042,7 +1042,7 @@ export function LibraryHome({
       </button>
 
       {/* Bottom Navigation Bar (Mobile — matches handoff PDF 5 destinations) */}
-      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 h-[72px] bg-[#00101b]/96 backdrop-blur-md border-t-4 border-[#002f47] shadow-[0_-4px_0_0_rgba(0,0,0,0.6)] pb-safe">
+      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 h-[72px] bg-[#00101b]/96 backdrop-blur-sm border-t-4 border-[#002f47] shadow-[0_-4px_0_0_rgba(0,0,0,0.6)] pb-safe">
         <div className="grid h-full grid-cols-5 items-stretch">
           <button
             type="button"

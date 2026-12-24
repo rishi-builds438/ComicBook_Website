@@ -145,6 +145,7 @@ export function LoginScreen({
                       src={comic.coverUrl}
                       alt={comic.title}
                       decoding="async"
+                      fetchPriority={idx === 1 ? 'high' : 'auto'}
                       className="h-full w-full object-cover object-top"
                     />
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-1.5 py-1">

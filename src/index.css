@@ -270,6 +270,16 @@ input[type="range"].reader-scrubber::-moz-range-thumb {
   padding-bottom: max(0.6rem, env(safe-area-inset-bottom));
 }
 
+.dynamic-modal-height {
+  max-height: 92vh;
+  max-height: 92dvh;
+}
+
+.reader-book-width {
+  max-width: min(92vw, calc((100vh - 135px) * 0.75), 680px);
+  max-width: min(92vw, calc((100dvh - 135px) * 0.75), 680px);
+}
+
 .pt-safe {
   padding-top: max(0.45rem, env(safe-area-inset-top));
 }

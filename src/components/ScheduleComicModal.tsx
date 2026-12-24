@@ -263,7 +263,7 @@ export function ScheduleComicModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/88 backdrop-blur-sm p-0 sm:p-5"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/88 backdrop-blur-none sm:backdrop-blur-sm p-0 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="schedule-modal-title"
@@ -271,7 +271,7 @@ export function ScheduleComicModal({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="w-full max-w-xl rounded-md bg-[#001c2c] border-4 border-black comic-shadow-lg overflow-hidden animate-sheet-in max-h-[92vh] flex flex-col">
+      <div className="dynamic-modal-height w-full max-w-xl rounded-md bg-[#001c2c] border-4 border-black comic-shadow-lg overflow-hidden animate-sheet-in flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 bg-[#002234] border-b-4 border-black shrink-0">
           <div>
@@ -290,7 +290,7 @@ export function ScheduleComicModal({
             disabled={busy}
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white shrink-0 cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white shrink-0 cursor-pointer disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>

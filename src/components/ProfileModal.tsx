@@ -104,7 +104,7 @@ export function ProfileModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/88 backdrop-blur-sm p-0 sm:p-6"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/88 backdrop-blur-none sm:backdrop-blur-sm p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-modal-title"
@@ -112,7 +112,7 @@ export function ProfileModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-t-xl sm:rounded-md bg-[#001c2c] border-4 border-black comic-shadow-lg overflow-hidden animate-sheet-in pb-safe max-h-[92dvh] flex flex-col">
+      <div className="dynamic-modal-height w-full max-w-md rounded-t-xl sm:rounded-md bg-[#001c2c] border-4 border-black comic-shadow-lg overflow-hidden animate-sheet-in pb-safe flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 pt-4 pb-4 bg-[#002234] border-b-4 border-black shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -145,7 +145,7 @@ export function ProfileModal({
             type="button"
             onClick={onClose}
             aria-label="Close profile dialog"
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm cursor-pointer shrink-0"
           >
             <X className="h-5 w-5" />
           </button>

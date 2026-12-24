@@ -1,6 +1,6 @@
 import { ComicIssue, UpcomingComic } from '../types/comic';
 
-export const HERO_BACKDROP_URL = '/src/assets/images/indian_hero_mumbai_1797835081245.jpg';
+export const HERO_BACKDROP_URL = '/images/folio-hero.jpg';
 
 export const NAGAYAN_PDF_URL =
   '/assets/aistudio/Nagraj_or_Dhruva_553c3bfd.pdf';
@@ -21,6 +21,9 @@ function buildPageUrls(folder: string, count: number): string[] {
 const NAGAYAN_PAGES = buildPageUrls('nagayan', 84);
 const CHACHA_PAGES = buildPageUrls('chacha', 47);
 const PINKI_PAGES = buildPageUrls('pinki', 50);
+const NAGAYAN_COVER_URL = '/images/comic-cover-nagayan.jpg';
+const CHACHA_COVER_URL = '/images/comic-cover-chacha.jpg';
+const PINKI_COVER_URL = '/images/comic-cover-pinki.jpg';
 
 export const SAMPLE_COMICS: ComicIssue[] = [
   {
@@ -37,7 +40,7 @@ export const SAMPLE_COMICS: ComicIssue[] = [
     synopsis:
       'Complete 84-page Nagraj & Super Commando Dhruva 2-in-1 epic from Raj Comics. Battle across Alanghya as Kaal Chhidra and Krurpasha unleash the ultimate war.',
     pageCount: 84,
-    coverUrl: NAGAYAN_PAGES[0],
+    coverUrl: NAGAYAN_COVER_URL,
     accentHex: '#219EBC',
     source: 'pdf',
     readingDirection: 'ltr',
@@ -70,7 +73,7 @@ export const SAMPLE_COMICS: ComicIssue[] = [
     synopsis:
       'Complete 47-page classic comic book featuring Big Head, Tourist, Biography, Diamond, What A Game, Azaar And Minister, Tit For Tat, and Unwell Chacha Chaudhary.',
     pageCount: 47,
-    coverUrl: CHACHA_PAGES[0],
+    coverUrl: CHACHA_COVER_URL,
     accentHex: '#FFB703',
     source: 'pdf',
     readingDirection: 'ltr',
@@ -102,7 +105,7 @@ export const SAMPLE_COMICS: ComicIssue[] = [
     synopsis:
       'Complete 50-page Hindi comic digest starring Pinki, Kutkut, and friends — packed with 10 classic laugh-out-loud stories from School Bus to 100th Chor.',
     pageCount: 50,
-    coverUrl: PINKI_PAGES[0],
+    coverUrl: PINKI_COVER_URL,
     accentHex: '#E63946',
     source: 'pdf',
     readingDirection: 'ltr',

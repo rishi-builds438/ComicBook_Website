@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import { Loader2, Zap } from 'lucide-react';
 import { CHACHA_PDF_URL, SAMPLE_COMICS, UPCOMING_COMICS } from './data/sampleComics';
 import {
@@ -37,24 +36,10 @@ import {
   saveProgress,
   saveUpcomingReminders,
 } from './lib/storage';
-import {
-  auth,
-  completeGoogleSignInRedirect,
-  ensureAndLoadUserData,
-  getGoogleSignInErrorMessage,
-  logUserActivity,
-  makeHandleFromName,
-  signInWithGoogleAccount,
-  signOutAccount,
-  syncDeleteBookmark,
-  syncReadingProgress,
-  syncSaveBookmark,
-  syncUserHypeVotes,
-  syncUserProfileAndInterests,
-  syncUserReminders,
-} from './lib/firebase';
 import { LibraryHome } from './components/LibraryHome';
 import { LoginScreen } from './components/LoginScreen';
+
+const loadFirebase = () => import('./lib/firebase');
 
 const PageFlipReader = lazy(() =>
   import('./components/PageFlipReader').then((m) => ({ default: m.PageFlipReader })),
@@ -120,85 +105,102 @@ export default function App() {
   // Auth Readiness Gate — hydrate remote Firestore profile, interests, progress, bookmarks & activity
   useEffect(() => {
     let active = true;
-    void completeGoogleSignInRedirect().catch((error: unknown) => {
-      if (active) {
-        setAuthError(getGoogleSignInErrorMessage(error));
-        setShowLoginScreen(true);
-      }
-    });
+    let unsubscribe: (() => void) | undefined;
+    void Promise.all([import('firebase/auth'), loadFirebase()])
+      .then(([{ onAuthStateChanged }, firebase]) => {
+        if (!active) return;
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const remote = await ensureAndLoadUserData(user, pendingInterestsRef.current);
-          pendingInterestsRef.current = undefined;
-
-          const nextProfile: ReaderProfile = {
-            uid: user.uid,
-            displayName: remote.displayName,
-            email: remote.email,
-            photoURL: remote.photoURL,
-            handle: remote.handle,
-            favoriteGenre: remote.favoriteGenre,
-            interests: remote.interests,
-            signedIn: true,
-          };
-          setProfile(nextProfile);
-          saveProfile(nextProfile);
-
-          if (Object.keys(remote.progressMap).length > 0) {
-            setProgressMap((prev) => ({ ...prev, ...remote.progressMap }));
+        void firebase.completeGoogleSignInRedirect().catch((error: unknown) => {
+          if (active) {
+            setAuthError(firebase.getGoogleSignInErrorMessage(error));
+            setShowLoginScreen(true);
           }
-          if (remote.bookmarks.length > 0) {
-            setBookmarks(remote.bookmarks);
-            saveBookmarks(remote.bookmarks);
-          }
-          if (remote.reminders.length > 0) {
-            setReminders(remote.reminders);
-            saveUpcomingReminders(remote.reminders);
-          }
-          if (remote.hypeVotes.length > 0) {
-            setHypeVotes(remote.hypeVotes);
-            saveHypeVotes(remote.hypeVotes);
-          }
-          setActivities(remote.activities);
-          saveLocalActivities(remote.activities);
-          setShowLoginScreen(false);
-          setAuthError(null);
-        } catch (err) {
-          console.error('Failed to sync signed-in user profile:', err);
-          const fallbackProfile: ReaderProfile = {
-            uid: user.uid,
-            displayName: user.displayName || 'Comic Fan',
-            email: user.email || '',
-            photoURL: user.photoURL || '',
-            handle: makeHandleFromName(user.displayName || 'reader'),
-            favoriteGenre: profile.favoriteGenre,
-            interests: profile.interests,
-            signedIn: true,
-          };
-          setProfile(fallbackProfile);
-          saveProfile(fallbackProfile);
-          setShowLoginScreen(false);
-        }
-      } else {
-        setProfile((prev) => {
-          if (!prev.signedIn) return prev;
-          const reset: ReaderProfile = {
-            displayName: 'Guest Reader',
-            handle: '@desicomics',
-            favoriteGenre: prev.favoriteGenre,
-            interests: prev.interests,
-            signedIn: false,
-          };
-          saveProfile(reset);
-          return reset;
         });
-      }
-    });
+
+        unsubscribe = onAuthStateChanged(firebase.auth, async (user) => {
+          if (user) {
+            try {
+              const remote = await firebase.ensureAndLoadUserData(
+                user,
+                pendingInterestsRef.current,
+              );
+              pendingInterestsRef.current = undefined;
+
+              const nextProfile: ReaderProfile = {
+                uid: user.uid,
+                displayName: remote.displayName,
+                email: remote.email,
+                photoURL: remote.photoURL,
+                handle: remote.handle,
+                favoriteGenre: remote.favoriteGenre,
+                interests: remote.interests,
+                signedIn: true,
+              };
+              setProfile(nextProfile);
+              saveProfile(nextProfile);
+
+              if (Object.keys(remote.progressMap).length > 0) {
+                setProgressMap((prev) => ({ ...prev, ...remote.progressMap }));
+              }
+              if (remote.bookmarks.length > 0) {
+                setBookmarks(remote.bookmarks);
+                saveBookmarks(remote.bookmarks);
+              }
+              if (remote.reminders.length > 0) {
+                setReminders(remote.reminders);
+                saveUpcomingReminders(remote.reminders);
+              }
+              if (remote.hypeVotes.length > 0) {
+                setHypeVotes(remote.hypeVotes);
+                saveHypeVotes(remote.hypeVotes);
+              }
+              setActivities(remote.activities);
+              saveLocalActivities(remote.activities);
+              setShowLoginScreen(false);
+              setAuthError(null);
+            } catch (err) {
+              console.error('Failed to sync signed-in user profile:', err);
+              const fallbackProfile: ReaderProfile = {
+                uid: user.uid,
+                displayName: user.displayName || 'Comic Fan',
+                email: user.email || '',
+                photoURL: user.photoURL || '',
+                handle: firebase.makeHandleFromName(user.displayName || 'reader'),
+                favoriteGenre: profile.favoriteGenre,
+                interests: profile.interests,
+                signedIn: true,
+              };
+              setProfile(fallbackProfile);
+              saveProfile(fallbackProfile);
+              setShowLoginScreen(false);
+            }
+          } else {
+            setProfile((prev) => {
+              if (!prev.signedIn) return prev;
+              const reset: ReaderProfile = {
+                displayName: 'Guest Reader',
+                handle: '@desicomics',
+                favoriteGenre: prev.favoriteGenre,
+                interests: prev.interests,
+                signedIn: false,
+              };
+              saveProfile(reset);
+              return reset;
+            });
+          }
+        });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          console.error('Failed to initialize Firebase authentication:', error);
+          setAuthError('Firebase sign-in could not be initialized. Check your connection and try again.');
+          setShowLoginScreen(true);
+        }
+      });
+
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -226,9 +228,10 @@ export default function App() {
         return next;
       });
       if (profile.signedIn && profile.uid) {
-        void logUserActivity(profile.uid, event).catch((err) => {
-          console.error('Activity sync skipped:', err);
-        });
+        const uid = profile.uid;
+        void loadFirebase()
+          .then(({ logUserActivity }) => logUserActivity(uid, event))
+          .catch((err) => console.error('Activity sync skipped:', err));
       }
     },
     [profile.signedIn, profile.uid],
@@ -260,12 +263,20 @@ export default function App() {
     setAuthBusy(true);
     setAuthError(null);
     pendingInterestsRef.current = selectedInterests;
+    let getErrorMessage: ((error: unknown) => string) | undefined;
     try {
-      await signInWithGoogleAccount();
+      const firebase = await loadFirebase();
+      getErrorMessage = firebase.getGoogleSignInErrorMessage;
+      await firebase.signInWithGoogleAccount();
       setGuestEntered(true);
       saveGuestEntered(true);
     } catch (err) {
-      setAuthError(getGoogleSignInErrorMessage(err));
+      if (getErrorMessage) {
+        setAuthError(getErrorMessage(err));
+      } else {
+        console.error('Failed to load Google sign-in services:', err);
+        setAuthError('Could not load Google sign-in. Check your connection and try again.');
+      }
     } finally {
       authBusyRef.current = false;
       setAuthBusy(false);
@@ -291,9 +302,10 @@ export default function App() {
 
   const handleSignOut = useCallback(async () => {
     try {
-      await signOutAccount();
-    } catch {
-      // Ignore sign-out network errors
+      const firebase = await loadFirebase();
+      await firebase.signOutAccount();
+    } catch (err) {
+      console.error('Sign-out request failed:', err);
     }
     const reset: ReaderProfile = {
       displayName: 'Guest Reader',
@@ -322,13 +334,18 @@ export default function App() {
       setProfile(next);
       saveProfile(next);
       if (next.signedIn && next.uid) {
-        void syncUserProfileAndInterests(next.uid, {
-          displayName: next.displayName,
-          photoURL: next.photoURL,
-          handle: next.handle,
-          favoriteGenre: next.favoriteGenre,
-          interests: next.interests,
-        }).catch((err) => console.error('Profile sync error:', err));
+        const uid = next.uid;
+        void loadFirebase()
+          .then(({ syncUserProfileAndInterests }) =>
+            syncUserProfileAndInterests(uid, {
+              displayName: next.displayName,
+              photoURL: next.photoURL,
+              handle: next.handle,
+              favoriteGenre: next.favoriteGenre,
+              interests: next.interests,
+            }),
+          )
+          .catch((err) => console.error('Profile sync error:', err));
       }
       recordActivity({
         kind: 'interest',
@@ -374,9 +391,10 @@ export default function App() {
         const next = adding ? [...prev, id] : prev.filter((item) => item !== id);
         saveUpcomingReminders(next);
         if (profile.signedIn && profile.uid) {
-          void syncUserReminders(profile.uid, next).catch((err) =>
-            console.error('Reminders sync error:', err),
-          );
+          const uid = profile.uid;
+          void loadFirebase()
+            .then(({ syncUserReminders }) => syncUserReminders(uid, next))
+            .catch((err) => console.error('Reminders sync error:', err));
         }
         if (adding) {
           const item = allUpcoming.find((u) => u.id === id);
@@ -402,9 +420,10 @@ export default function App() {
         const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
         saveHypeVotes(next);
         if (profile.signedIn && profile.uid) {
-          void syncUserHypeVotes(profile.uid, next).catch((err) =>
-            console.error('Hype sync error:', err),
-          );
+          const uid = profile.uid;
+          void loadFirebase()
+            .then(({ syncUserHypeVotes }) => syncUserHypeVotes(uid, next))
+            .catch((err) => console.error('Hype sync error:', err));
         }
         return next;
       });
@@ -484,9 +503,9 @@ export default function App() {
           window.clearTimeout(progressSyncTimerRef.current);
         }
         progressSyncTimerRef.current = window.setTimeout(() => {
-          void syncReadingProgress(uid, entry).catch((err) =>
-            console.error('Progress sync error:', err),
-          );
+          void loadFirebase()
+            .then(({ syncReadingProgress }) => syncReadingProgress(uid, entry))
+            .catch((err) => console.error('Progress sync error:', err));
         }, 1200);
       }
     },
@@ -505,17 +524,19 @@ export default function App() {
         if (existingIndex >= 0 && !note) {
           next = prev.filter((_, i) => i !== existingIndex);
           if (profile.signedIn && profile.uid) {
-            void syncDeleteBookmark(profile.uid, bookmarkId).catch((err) =>
-              console.error('Bookmark delete error:', err),
-            );
+            const uid = profile.uid;
+            void loadFirebase()
+              .then(({ syncDeleteBookmark }) => syncDeleteBookmark(uid, bookmarkId))
+              .catch((err) => console.error('Bookmark delete error:', err));
           }
         } else if (existingIndex >= 0 && note) {
           const updated = { ...prev[existingIndex], note };
           next = prev.map((b, i) => (i === existingIndex ? updated : b));
           if (profile.signedIn && profile.uid) {
-            void syncSaveBookmark(profile.uid, updated).catch((err) =>
-              console.error('Bookmark update error:', err),
-            );
+            const uid = profile.uid;
+            void loadFirebase()
+              .then(({ syncSaveBookmark }) => syncSaveBookmark(uid, updated))
+              .catch((err) => console.error('Bookmark update error:', err));
           }
         } else {
           const created: BookmarkItem = {
@@ -529,9 +550,10 @@ export default function App() {
           };
           next = [created, ...prev];
           if (profile.signedIn && profile.uid) {
-            void syncSaveBookmark(profile.uid, created).catch((err) =>
-              console.error('Bookmark save error:', err),
-            );
+            const uid = profile.uid;
+            void loadFirebase()
+              .then(({ syncSaveBookmark }) => syncSaveBookmark(uid, created))
+              .catch((err) => console.error('Bookmark save error:', err));
           }
           recordActivity({
             kind: 'bookmark',
@@ -557,9 +579,10 @@ export default function App() {
         return next;
       });
       if (profile.signedIn && profile.uid) {
-        void syncDeleteBookmark(profile.uid, bmId).catch((err) =>
-          console.error('Bookmark remove error:', err),
-        );
+        const uid = profile.uid;
+        void loadFirebase()
+          .then(({ syncDeleteBookmark }) => syncDeleteBookmark(uid, bmId))
+          .catch((err) => console.error('Bookmark remove error:', err));
       }
     },
     [profile.signedIn, profile.uid],

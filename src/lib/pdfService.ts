@@ -118,7 +118,11 @@ async function renderPageToCanvas(
   pageNumber: number,
   targetWidth: number,
   maxCanvasWidth: number,
+  signal?: AbortSignal,
 ): Promise<HTMLCanvasElement> {
+  if (signal?.aborted) {
+    throw new DOMException('PDF page rendering was cancelled.', 'AbortError');
+  }
   const page = await pdf.proxy.getPage(pageNumber);
   try {
     const baseViewport = page.getViewport({ scale: 1 });
@@ -139,11 +143,26 @@ async function renderPageToCanvas(
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    await page.render({
+    const renderTask = page.render({
       canvas,
       canvasContext: ctx,
       viewport,
-    }).promise;
+    });
+    const cancelRender = () => renderTask.cancel();
+    if (signal?.aborted) {
+      renderTask.cancel();
+    } else {
+      signal?.addEventListener('abort', cancelRender, { once: true });
+    }
+    try {
+      await renderTask.promise;
+    } catch (error) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', cancelRender);
+    }
 
     return canvas;
   } finally {
@@ -179,13 +198,18 @@ export async function renderPdfPageToBlobUrl(
   pageNumber: number,
   targetWidth = 1120,
   quality = 0.84,
+  signal?: AbortSignal,
 ): Promise<string> {
-  const canvas = await renderPageToCanvas(pdf, pageNumber, targetWidth, 1480);
+  const canvas = await renderPageToCanvas(pdf, pageNumber, targetWidth, 1480, signal);
   return new Promise<string>((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
         canvas.width = 0;
         canvas.height = 0;
+        if (signal?.aborted) {
+          reject(new DOMException('PDF page rendering was cancelled.', 'AbortError'));
+          return;
+        }
         if (!blob) {
           reject(new Error('Could not encode rendered PDF page.'));
           return;

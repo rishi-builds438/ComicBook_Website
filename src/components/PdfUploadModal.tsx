@@ -154,7 +154,7 @@ export function PdfUploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/85 backdrop-blur-sm p-0 sm:p-6"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#00101b]/85 backdrop-blur-none sm:backdrop-blur-sm p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-modal-title"
@@ -162,9 +162,9 @@ export function PdfUploadModal({
         if (e.target === e.currentTarget && !busy) resetAndClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-md bg-[#001c2c] border-4 border-[#000000] comic-shadow-lg overflow-hidden animate-sheet-in max-h-[92vh] overflow-y-auto pb-safe relative">
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 bg-[#002234] border-b-4 border-[#000000]">
-          <div>
+      <div className="dynamic-modal-height w-full max-w-lg rounded-md bg-[#001c2c] border-4 border-[#000000] comic-shadow-lg overflow-hidden animate-sheet-in overflow-y-auto pb-safe relative">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-5 pb-4 bg-[#002234] border-b-4 border-[#000000]">
+          <div className="min-w-0 flex-1">
             <h2
               id="import-modal-title"
               className="font-headline text-2xl font-black italic uppercase tracking-tight text-[#FFB703]"
@@ -180,7 +180,7 @@ export function PdfUploadModal({
             onClick={resetAndClose}
             disabled={busy}
             aria-label="Close upload dialog"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
+            className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded bg-[#E63946] border-2 border-black text-white comic-shadow-sm hover:opacity-90 transition-opacity cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
