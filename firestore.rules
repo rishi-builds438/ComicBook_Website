@@ -1,0 +1,286 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isGenre(value) {
+      return value in ['Mythology', 'Thriller', 'Comedy', 'Horror', 'Action'];
+    }
+
+    function isReaderMode(value) {
+      return value in ['flip', 'panel', 'scroll'];
+    }
+
+    function isActivityKind(value) {
+      return value in ['read', 'bookmark', 'interest', 'reminder', 'upload'];
+    }
+
+    // --- Validation Blueprints (strict key & type/size guards) ---
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'email',
+        'photoURL',
+        'handle',
+        'favoriteGenre',
+        'interests',
+        'reminders',
+        'hypeVotes',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'email',
+        'photoURL',
+        'handle',
+        'favoriteGenre',
+        'interests',
+        'reminders',
+        'hypeVotes',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.uid == userId
+      && data.uid == request.auth.uid
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.email is string && data.email.size() <= 160
+      && data.photoURL is string && data.photoURL.size() <= 500
+      && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 40
+      && isGenre(data.favoriteGenre)
+      && data.interests is list
+      && data.interests.size() <= 5
+      && data.interests.hasOnly(['Mythology', 'Thriller', 'Comedy', 'Horror', 'Action'])
+      && data.reminders is list
+      && data.reminders.size() <= 50
+      && (data.reminders.size() == 0 || (data.reminders[0] is string && data.reminders[0].size() <= 100))
+      && data.hypeVotes is list
+      && data.hypeVotes.size() <= 50
+      && (data.hypeVotes.size() == 0 || (data.hypeVotes[0] is string && data.hypeVotes[0].size() <= 100))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidProgress(data, userId, issueId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'issueId',
+        'currentPage',
+        'totalPages',
+        'preferredMode',
+        'lastReadAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'issueId',
+        'currentPage',
+        'totalPages',
+        'preferredMode',
+        'lastReadAt'
+      ])
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.issueId == issueId
+      && data.issueId is string && data.issueId.size() >= 1 && data.issueId.size() <= 100
+      && data.currentPage is number && data.currentPage >= 1 && data.currentPage <= 5000
+      && data.totalPages is number && data.totalPages >= 1 && data.totalPages <= 5000
+      && isReaderMode(data.preferredMode)
+      && data.lastReadAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'issueId',
+        'issueTitle',
+        'coverUrl',
+        'pageNumber',
+        'note',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'issueId',
+        'issueTitle',
+        'coverUrl',
+        'pageNumber',
+        'note',
+        'createdAt'
+      ])
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.issueId is string && data.issueId.size() >= 1 && data.issueId.size() <= 100
+      && isValidId(data.issueId)
+      && data.issueTitle is string && data.issueTitle.size() >= 1 && data.issueTitle.size() <= 120
+      && data.coverUrl is string && data.coverUrl.size() <= 600
+      && data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 5000
+      && data.note is string && data.note.size() <= 300
+      && data.createdAt is timestamp;
+    }
+
+    function isValidActivity(data, userId) {
+      return data.keys().hasAll([
+        'ownerId',
+        'kind',
+        'title',
+        'detail',
+        'genre',
+        'issueId',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId',
+        'kind',
+        'title',
+        'detail',
+        'genre',
+        'issueId',
+        'createdAt'
+      ])
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && isActivityKind(data.kind)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.detail is string && data.detail.size() <= 200
+      && data.genre is string && data.genre.size() <= 40
+      && data.issueId is string && data.issueId.size() <= 100
+      && data.createdAt is timestamp;
+    }
+
+    // --- Private Reader Account (PII isolated to verified owner only) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'photoURL',
+            'handle',
+            'favoriteGenre',
+            'interests',
+            'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'reminders',
+            'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'hypeVotes',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Per-comic reading progress
+      match /progress/{issueId} {
+        allow get: if isValidId(userId) && isValidId(issueId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(issueId)
+          && isVerifiedOwner(userId)
+          && isValidProgress(incoming(), userId, issueId)
+          && incoming().lastReadAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(issueId)
+          && isVerifiedOwner(userId)
+          && isValidProgress(incoming(), userId, issueId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().issueId == existing().issueId
+          && incoming().lastReadAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentPage',
+            'totalPages',
+            'preferredMode',
+            'lastReadAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(issueId) && isVerifiedOwner(userId);
+      }
+
+      // Saved page bookmarks
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(bookmarkId)
+          && isVerifiedOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && isValidId(bookmarkId)
+          && isVerifiedOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().issueId == existing().issueId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note']);
+
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && isVerifiedOwner(userId);
+      }
+
+      // Chronological reader activity log (append-only)
+      match /activity/{activityId} {
+        allow get: if isValidId(userId) && isValidId(activityId) && isVerifiedOwner(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(activityId)
+          && isVerifiedOwner(userId)
+          && isValidActivity(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(activityId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

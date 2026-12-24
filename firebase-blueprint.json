@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account & Interests",
+      "description": "Private reader account storing profile info, selected comic genre interests, upcoming reminders, and hype votes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the comic library.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Private account email from Google Sign-In.",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL.",
+          "maxLength": 500
+        },
+        "handle": {
+          "type": "string",
+          "description": "Reader handle prefixed with @.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "favoriteGenre": {
+          "type": "string",
+          "description": "Primary favorite comic genre.",
+          "enum": ["Mythology", "Thriller", "Comedy", "Horror", "Action"]
+        },
+        "interests": {
+          "type": "array",
+          "description": "Up to 5 comic genre interests chosen by the reader."
+        },
+        "reminders": {
+          "type": "array",
+          "description": "IDs of upcoming comics the user wants reminders for (max 50)."
+        },
+        "hypeVotes": {
+          "type": "array",
+          "description": "IDs of upcoming comics the user hyped (max 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "handle",
+        "favoriteGenre",
+        "interests",
+        "reminders",
+        "hypeVotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReadingProgressRecord": {
+      "title": "Reading Progress Record",
+      "description": "Per-comic reading progress synced for a signed-in reader.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "currentPage": {
+          "type": "number",
+          "description": "Last read 1-indexed page number."
+        },
+        "totalPages": {
+          "type": "number",
+          "description": "Total pages in the comic issue."
+        },
+        "preferredMode": {
+          "type": "string",
+          "enum": ["flip", "panel", "scroll"]
+        },
+        "lastReadAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "issueId",
+        "currentPage",
+        "totalPages",
+        "preferredMode",
+        "lastReadAt"
+      ]
+    },
+    "BookmarkRecord": {
+      "title": "Bookmark Record",
+      "description": "Saved comic page bookmark with optional reader note.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "pageNumber": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "issueId",
+        "issueTitle",
+        "coverUrl",
+        "pageNumber",
+        "note",
+        "createdAt"
+      ]
+    },
+    "ActivityEvent": {
+      "title": "Reader Activity Event",
+      "description": "Compact reader activity log entry (reads, bookmarks, genre interests, reminders, uploads).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["read", "bookmark", "interest", "reminder", "upload"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "issueId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "detail",
+        "genre",
+        "issueId",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private reader account profile, selected genre interests, reminders, and hype votes."
+    },
+    "/users/{userId}/progress/{issueId}": {
+      "schema": { "$ref": "#/entities/ReadingProgressRecord" },
+      "description": "Per-issue reading progress owned strictly by userId."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/BookmarkRecord" },
+      "description": "Saved page bookmarks owned strictly by userId."
+    },
+    "/users/{userId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Chronological reader activity events owned strictly by userId."
+    }
+  }
+}
