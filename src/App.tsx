@@ -39,7 +39,9 @@ import {
 } from './lib/storage';
 import {
   auth,
+  completeGoogleSignInRedirect,
   ensureAndLoadUserData,
+  getGoogleSignInErrorMessage,
   logUserActivity,
   makeHandleFromName,
   signInWithGoogleAccount,
@@ -104,6 +106,7 @@ export default function App() {
 
   const pendingInterestsRef = useRef<ComicGenre[] | undefined>(undefined);
   const progressSyncTimerRef = useRef<number | null>(null);
+  const authBusyRef = useRef(false);
 
   // Clean up debounced progress sync timer on unmount
   useEffect(() => {
@@ -116,6 +119,14 @@ export default function App() {
 
   // Auth Readiness Gate — hydrate remote Firestore profile, interests, progress, bookmarks & activity
   useEffect(() => {
+    let active = true;
+    void completeGoogleSignInRedirect().catch((error: unknown) => {
+      if (active) {
+        setAuthError(getGoogleSignInErrorMessage(error));
+        setShowLoginScreen(true);
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         try {
@@ -185,7 +196,10 @@ export default function App() {
         });
       }
     });
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -241,6 +255,8 @@ export default function App() {
   );
 
   const handleGoogleSignIn = useCallback(async (selectedInterests: ComicGenre[]) => {
+    if (authBusyRef.current) return;
+    authBusyRef.current = true;
     setAuthBusy(true);
     setAuthError(null);
     pendingInterestsRef.current = selectedInterests;
@@ -249,15 +265,9 @@ export default function App() {
       setGuestEntered(true);
       saveGuestEntered(true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (/popup-closed-by-user|cancelled-popup-request/i.test(msg)) {
-        setAuthError('Sign-in popup was closed before completing. Please try again.');
-      } else if (/popup-blocked/i.test(msg)) {
-        setAuthError('Your browser blocked the sign-in popup. Please allow popups or browse as Guest.');
-      } else {
-        setAuthError('Unable to sign in right now. Please try again or continue as Guest.');
-      }
+      setAuthError(getGoogleSignInErrorMessage(err));
     } finally {
+      authBusyRef.current = false;
       setAuthBusy(false);
     }
   }, []);

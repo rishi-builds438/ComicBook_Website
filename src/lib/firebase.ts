@@ -1,8 +1,12 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
+  setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   User,
 } from 'firebase/auth';
@@ -37,6 +41,55 @@ export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+function getAuthErrorCode(error: unknown): string {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return '';
+}
+
+function isMobileBrowser(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+  );
+}
+
+export function getGoogleSignInErrorMessage(error: unknown): string {
+  switch (getAuthErrorCode(error)) {
+    case 'auth/unauthorized-domain': {
+      const hostname =
+        typeof window === 'undefined' ? 'this domain' : window.location.hostname;
+      return `Google sign-in is not authorized for ${hostname}. Add it in Firebase Authentication settings.`;
+    }
+    case 'auth/operation-not-allowed':
+      return 'Google sign-in is disabled for this Firebase project. Enable the Google provider in Firebase Authentication.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in popup. Allow popups or retry; the app will use a redirect when possible.';
+    case 'auth/popup-closed-by-user':
+      return 'The Google sign-in window was closed before sign-in completed.';
+    case 'auth/cancelled-popup-request':
+    case 'auth/redirect-operation-pending':
+      return 'A Google sign-in request is already in progress. Wait for it to finish, then try again.';
+    case 'auth/network-request-failed':
+      return 'Could not reach Firebase Authentication. Check your connection and try again.';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return 'Firebase sign-in configuration is invalid for this app. Check the Firebase web app settings.';
+    case 'auth/web-storage-unsupported':
+    case 'auth/cookie-or-storage-unavailable':
+      return 'Your browser is blocking the storage needed to keep you signed in. Enable cookies and site storage, then retry.';
+    default:
+      return 'Google sign-in failed. Check Firebase Authentication settings and try again.';
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -125,9 +178,28 @@ export interface RemoteUserSnapshot {
   activities: ReaderActivity[];
 }
 
-export async function signInWithGoogleAccount(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
+export async function signInWithGoogleAccount(): Promise<User | null> {
+  await setPersistence(auth, browserLocalPersistence);
+
+  if (isMobileBrowser()) {
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
+
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  } catch (error) {
+    if (getAuthErrorCode(error) === 'auth/popup-blocked') {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function completeGoogleSignInRedirect(): Promise<void> {
+  await getRedirectResult(auth);
 }
 
 export async function signOutAccount(): Promise<void> {
